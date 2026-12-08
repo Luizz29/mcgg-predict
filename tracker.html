@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MCGG Live Tracker</title>
+<style>
+  :root{
+    --bg:#0c0e12;--panel:#141821;--panel2:#1b2029;--line:#252c38;
+    --txt:#e6e9ef;--dim:#a3abbd;--acc:#5b9dff;--good:#3fce8f;--warn:#f0b429;--bad:#ff5f6d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:16px 14px 120px}
+  h1{font-size:18px;margin:0 0 2px;letter-spacing:-.2px}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+        padding:14px;margin-bottom:12px}
+  label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px;
+        text-transform:uppercase;letter-spacing:.6px}
+  input,button,select{font-family:inherit}
+  input{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+        border-radius:8px;padding:9px 11px;font-size:14px}
+  input:focus{outline:none;border-color:var(--acc)}
+  button{background:var(--acc);color:#04101f;border:0;border-radius:8px;padding:10px 16px;
+         font-size:14px;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line);font-weight:500}
+  button:disabled{opacity:.4}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .grid8{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .big{font-size:30px;font-weight:700;letter-spacing:-.6px;line-height:1.15}
+  .conf{font-size:12.5px;color:var(--dim);margin-top:2px}
+  .live{border-color:var(--good);background:rgba(63,206,143,.06)}
+  .wait{border-color:var(--warn);background:rgba(240,180,41,.06)}
+  .dead{border-color:var(--bad);background:rgba(255,95,109,.06)}
+  .sched{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+  .sched div{padding:3px 0;border-bottom:1px solid var(--line);
+             display:flex;justify-content:space-between}
+  .sched div:last-child{border:0}
+  .sched .c{color:var(--good)}
+  .sched .u{color:var(--warn)}
+  .sched .h{color:var(--acc)}
+  .hint{color:var(--dim);font-size:12px;margin-top:8px;line-height:1.5}
+  .hide{display:none}
+  .badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:999px;
+         background:var(--panel2);border:1px solid var(--line);color:var(--dim);
+         vertical-align:middle;margin-left:6px}
+  .badge.on{color:var(--good);border-color:#2a8f5a}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--bad);display:inline-block;
+       margin-right:6px;vertical-align:middle}
+  .dot.on{background:var(--good)}
+  code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:12px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+        color:var(--dim);word-break:break-all}
+  .tabs{display:flex;gap:6px;margin-bottom:14px}
+  .tabs button{flex:1;background:var(--panel2);color:var(--dim);border:1px solid var(--line);
+               font-weight:500}
+  .tabs button.on{background:var(--acc);color:#04101f;border-color:var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MCGG Live Tracker</h1>
+  <div class="sub"><span class="dot" id="dot"></span><span id="status">not connected</span></div>
+
+  <div class="tabs">
+    <button id="tA" class="on" onclick="tab('A')">Live</button>
+    <button id="tB" onclick="tab('B')">Setup</button>
+  </div>
+
+  <div id="vA">
+    <div class="card" id="nextCard">
+      <label>Next opponent</label>
+      <div class="big" id="nextName">—</div>
+      <div class="conf" id="nextConf">waiting for data</div>
+    </div>
+
+    <div class="card">
+      <label>Observed stages <span class="badge" id="obsBadge">0/6</span></label>
+      <div class="sched" id="obsList"><div style="color:var(--dim)">none yet</div></div>
+      <div class="hint">Certainty locks at 6 observed stages. Before that the vote share is shown.</div>
+    </div>
+
+    <div class="card">
+      <label>Full schedule</label>
+      <div class="sched" id="sched"></div>
+    </div>
+
+    <div class="card">
+      <label>Manual entry</label>
+      <input id="manual" placeholder="S-C6, C6-C4  (needs your name)" autocomplete="off">
+      <div class="row" style="margin-top:8px">
+        <button onclick="submitManual()">Record</button>
+      </div>
+      <div class="hint" id="manualMsg"></div>
+    </div>
+
+    <div class="card">
+      <label>Last OCR</label>
+      <div class="mono" id="ocr">—</div>
+    </div>
+  </div>
+
+  <div id="vB">
+    <div class="card">
+      <label>Session token</label>
+      <input id="token" placeholder="any secret string" autocomplete="off">
+      <div class="hint">Same token on the phone uploader and here. Keeps sessions separate.</div>
+    </div>
+    <div class="card">
+      <label>Your name + 7 others</label>
+      <input id="me" placeholder="your ign" autocomplete="off" style="margin-bottom:8px">
+      <div class="grid8" id="others"></div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="savePlayers()">Save players</button>
+        <button class="ghost" onclick="resetSession()">Reset match</button>
+      </div>
+      <div class="hint" id="setupMsg"></div>
+    </div>
+    <div class="card">
+      <label>Phone uploader</label>
+      <div class="hint">
+        Run on the phone (Termux) or a laptop connected to it:<br><br>
+        <code id="cmd">python3 upload.py --token TOKEN</code><br><br>
+        It polls the screenshot folder and POSTs new shots here. OCR runs server side.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let TOKEN = localStorage.getItem("mcgg_token") || "";
+let LAST_OBS = 0;
+
+function tab(t){
+  document.getElementById("tA").classList.toggle("on",t==="A");
+  document.getElementById("tB").classList.toggle("on",t==="B");
+  document.getElementById("vA").classList.toggle("hide",t!=="A");
+  document.getElementById("vB").classList.toggle("hide",t!=="B");
+}
+
+function buildOthers(){
+  const box=document.getElementById("others");
+  box.innerHTML="";
+  for(let i=0;i<7;i++){
+    const inp=document.createElement("input");
+    inp.className="other"; inp.placeholder="player "+(i+1); inp.autocomplete="off";
+    box.appendChild(inp);
+  }
+}
+
+async function api(path,opts){
+  const r=await fetch(path,opts);
+  const j=await r.json().catch(()=>({ok:false,error:"bad json"}));
+  return j;
+}
+
+function connected(on,text){
+  document.getElementById("dot").classList.toggle("on",on);
+  document.getElementById("status").textContent=text;
+}
+
+function render(st){
+  if(!st){connected(false,"no state");return;}
+  const nxt=st.next;
+  const card=document.getElementById("nextCard");
+  card.className="card";
+  document.getElementById("obsBadge").textContent=
+    `${st.obs_count||0}/${st.target_obs||6}`;
+
+  if(nxt){
+    document.getElementById("nextName").textContent=nxt.opponent;
+    const alt=Object.entries(nxt.votes||{}).filter(([k])=>k!==nxt.opponent)
+      .map(([k,v])=>`${k} ${Math.round(v/nxt.models*100)}%`).join(", ");
+    const pct=Math.round(nxt.confidence*100);
+    document.getElementById("nextConf").textContent=
+      `${nxt.stage} · ${pct}% · ${nxt.models} models`+(alt?` — else: ${alt}`:"");
+    card.classList.add(pct>=99?"live":"wait");
+  } else if(st.error){
+    document.getElementById("nextName").textContent="—";
+    document.getElementById("nextConf").textContent=st.error;
+    card.classList.add("dead");
+  } else if(!st.ready){
+    document.getElementById("nextName").textContent="—";
+    document.getElementById("nextConf").textContent=st.hint||"set players in Setup";
+    card.classList.add("wait");
+  }
+
+  const obs=st.obs||{};
+  const keys=Object.keys(obs);
+  document.getElementById("obsList").innerHTML = keys.length
+    ? keys.map(k=>`<div><span>${k}</span><span class="c">${obs[k]}</span></div>`).join("")
+    : '<div style="color:var(--dim)">none yet</div>';
+
+  const sched=st.schedule||[];
+  document.getElementById("sched").innerHTML=sched.map(([lab,opp,conf],i)=>{
+    if(!opp) return `<div><span>${lab}</span><span class="u">bye</span></div>`;
+    const done=obs[lab];
+    const cls=done?"c":conf>=0.999?"h":"u";
+    const txt=conf>=0.999?opp:`${opp} ${Math.round(conf*100)}%`;
+    return `<div><span>${lab}${done?" ●":""}</span><span class="${cls}">${txt}</span></div>`;
+  }).join("");
+}
+
+async function poll(){
+  if(!TOKEN){connected(false,"set token in Setup");return;}
+  try{
+    const j=await api(`/api/state?token=${encodeURIComponent(TOKEN)}`);
+    if(j.ok){connected(true,"connected · live");render(j.state);}
+    else connected(false,j.error||"error");
+  }catch(e){ connected(false,"offline"); }
+}
+
+async function savePlayers(){
+  TOKEN=document.getElementById("token").value.trim();
+  if(!TOKEN){document.getElementById("setupMsg").textContent="token required";return;}
+  localStorage.setItem("mcgg_token",TOKEN);
+  const me=document.getElementById("me").value.trim();
+  const others=[...document.querySelectorAll(".other")].map(i=>i.value.trim());
+  const all=[me].concat(others).filter(Boolean);
+  if(all.length!==8||new Set(all).size!==8){
+    document.getElementById("setupMsg").textContent="need 8 distinct names";
+    return;
+  }
+  const j=await api("/api/session",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({token:TOKEN,players:all})});
+  document.getElementById("setupMsg").textContent=j.ok?"saved":"error: "+j.error;
+  if(j.ok){render(j.state);tab("A");}
+  document.getElementById("cmd").textContent=
+    `python3 upload.py --token ${TOKEN} --url ${location.origin}`;
+}
+
+async function submitManual(){
+  const raw=document.getElementById("manual").value.trim();
+  if(!raw) return;
+  const j=await api(`/api/pair?token=${encodeURIComponent(TOKEN)}`,
+    {method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+     body:"pairs="+encodeURIComponent(raw)});
+  document.getElementById("manualMsg").textContent=
+    j.ok?`recorded ${j.recorded.stage}: ${j.recorded.opponent}`:`error: ${j.error}`;
+  if(j.ok){document.getElementById("manual").value="";render(j.state);}
+}
+
+async function resetSession(){
+  if(!TOKEN) return;
+  await api("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({token:TOKEN,players:null})});
+  await fetch(`/api/state?token=${encodeURIComponent(TOKEN)}`);
+  // clear observations via re-saving players
+  const me=document.getElementById("me").value.trim();
+  const others=[...document.querySelectorAll(".other")].map(i=>i.value.trim());
+  const all=[me].concat(others).filter(Boolean);
+  if(all.length===8){
+    await api("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:TOKEN,players:all})});
+  }
+  document.getElementById("setupMsg").textContent="match reset";
+  poll();
+}
+
+buildOthers();
+document.getElementById("token").value=TOKEN;
+poll();
+setInterval(poll,4000);
+</script>
+</body>
+</html>

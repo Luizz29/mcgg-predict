@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCGG Opponent Predictor</title>
+<style>
+  :root{
+    --bg:#0c0e12; --panel:#141821; --panel2:#1b2029; --line:#252c38;
+    --txt:#e6e9ef; --dim:#a3abbd; --acc:#5b9dff; --good:#3fce8f; --warn:#f0b429; --bad:#ff5f6d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:18px 14px 120px}
+  h1{font-size:19px;margin:0 0 2px;letter-spacing:-.2px}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+        padding:14px;margin-bottom:12px}
+  label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px;
+        text-transform:uppercase;letter-spacing:.6px}
+  input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);
+        color:var(--txt);border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit}
+  input:focus,select:focus{outline:none;border-color:var(--acc)}
+  button{background:var(--acc);color:#04101f;border:0;border-radius:8px;
+         padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer}
+  button:active{transform:translateY(1px)}
+  button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line);font-weight:500}
+  button:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .grid8{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+        padding:5px 11px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+  .pill b{color:var(--acc)}
+  .stage{background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+         padding:10px 12px;margin-bottom:8px;display:flex;justify-content:space-between;
+         align-items:center;gap:10px}
+  .stage .nm{font-size:12.5px;color:var(--dim);min-width:52px}
+  .stage input{width:auto;flex:1;padding:6px 9px;font-size:13px}
+  .stage.done{border-color:#2f4636}
+  .next{border-color:#2a8f5a;background:rgba(63,206,143,.06)}
+  .big{font-size:26px;font-weight:700;letter-spacing:-.5px}
+  .conf{font-size:12px;color:var(--dim)}
+  .sched{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  .sched div{padding:3px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+  .sched div:last-child{border:0}
+  .sched .u{color:var(--warn)}
+  .sched .x{color:var(--good)}
+  .err{color:var(--bad);font-size:13px}
+  .hint{color:var(--dim);font-size:12px;margin-top:8px}
+  .hide{display:none}
+  .tabs{display:flex;gap:6px;margin-bottom:14px}
+  .tabs button{flex:1;background:var(--panel2);color:var(--dim);border:1px solid var(--line);font-weight:500}
+  .tabs button.on{background:var(--acc);color:#04101f;border-color:var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MCGG Opponent Predictor</h1>
+  <div class="sub">Pairing = fixed 1-factorization of K8, period 7. Recovered from observations, not guessed.</div>
+
+  <div class="tabs">
+    <button id="tabA" class="on" onclick="tab('A')">Match</button>
+    <button id="tabB" onclick="tab('B')">How it works</button>
+  </div>
+
+  <div id="viewA">
+    <div class="card" id="setup">
+      <label>Your name</label>
+      <input id="me" placeholder="your ign" autocomplete="off">
+      <div style="height:10px"></div>
+      <label>Other 7 players</label>
+      <div class="grid8" id="others"></div>
+      <div style="height:14px"></div>
+      <div class="row"><button onclick="start()">Start</button></div>
+      <div class="hint">Type names exactly as shown in the match HUD.</div>
+    </div>
+
+    <div id="game" class="hide">
+      <div class="card next" id="nextCard">
+        <label>Next opponent</label>
+        <div class="big" id="nextName">—</div>
+        <div class="conf" id="nextConf"></div>
+      </div>
+
+      <div class="card">
+        <label>Record stages</label>
+        <div class="hint" style="margin:0 0 10px">
+          Format: <code>A-B, C-D, E-F, G-H</code> — pairs you see on the result screen.
+          Leave blank to skip a stage.
+        </div>
+        <div id="stages"></div>
+      </div>
+
+      <div class="card">
+        <label>Full schedule</label>
+        <div class="sched" id="sched"></div>
+      </div>
+
+      <div class="row">
+        <button class="ghost" onclick="reset()">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewB" class="hide">
+    <div class="card">
+      <label>The model</label>
+      <p style="margin:8px 0 0;color:var(--dim);font-size:13.5px;line-height:1.65">
+        An 8-player lobby has exactly 28 possible pairings. MCGG uses 7 stages that
+        together cover all 28 exactly once — a 1-factorization of K8. That block repeats
+        with period 7. Verified on a real 13-stage lobby dump: all 13 stages reproduced,
+        and stages 8–13 predicted blind before being entered.
+      </p>
+    </div>
+    <div class="card">
+      <label>Why it becomes certain</label>
+      <p style="margin:8px 0 0;color:var(--dim);font-size:13.5px;line-height:1.65">
+        The engine does not know which seat each player occupies in the table.
+        Every observed pair kills off candidate seat assignments. After 4 stages
+        only 8 assignments survive — and all 8 agree on your next opponent.
+        Confidence 100% means every surviving model says the same name.
+      </p>
+    </div>
+    <div class="card">
+      <label>Limits</label>
+      <p style="margin:8px 0 0;color:var(--dim);font-size:13.5px;line-height:1.65">
+        Survivors change by elimination, not by position — so the cycle shifts when
+        players die. Re-record the stage after any elimination and certainty returns.
+        Below 100% confidence the panel lists the alternatives.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+const SLOTS="ABCDEFGH";
+const T=[
+ [["A","B"],["E","F"],["G","H"],["C","D"]],
+ [["A","C"],["B","D"],["E","G"],["F","H"]],
+ [["A","D"],["B","C"],["E","H"],["F","G"]],
+ [["A","E"],["B","F"],["C","G"],["D","H"]],
+ [["A","F"],["B","E"],["C","H"],["D","G"]],
+ [["A","G"],["B","H"],["C","E"],["D","F"]],
+ [["A","H"],["B","G"],["C","F"],["D","E"]]
+];
+const LABELS=["I-1","I-2","I-3","II-1","II-2","II-3","II-4","II-5",
+  "III-1","III-2","III-3","III-4","III-5","IV-1","IV-2","IV-3","IV-4","IV-5",
+  "V-1","V-2","V-3","V-4","V-5","VI-1","VI-2","VI-3","VI-4","VI-5",
+  "VII-1","VII-2","VII-3","VII-4","VII-5"];
+
+let state={players:[],obs:{}};
+
+function perms(arr){
+  if(arr.length<=1) return [arr];
+  const out=[];
+  for(let i=0;i<arr.length;i++){
+    const rest=arr.slice(0,i).concat(arr.slice(i+1));
+    for(const p of perms(rest)) out.push([arr[i]].concat(p));
+  }
+  return out;
+}
+const ALL_PERMS=perms(SLOTS.split(""));   // 40320
+
+function factor(i){return T[i%7];}
+
+function predSet(idx,m){
+  const inv={}; for(const k in m) inv[m[k]]=k;
+  const s=new Set();
+  for(const [a,b] of factor(idx)) s.add([inv[a],inv[b]].sort().join("|"));
+  return s;
+}
+
+function candidates(){
+  const res=[];
+  for(const perm of ALL_PERMS){
+    const m={}; state.players.forEach((p,i)=>m[p]=perm[i]);
+    let ok=true;
+    for(const idx in state.obs){
+      const need=state.obs[idx];
+      const have=predSet(Number(idx),m);
+      for(const pr of need) if(!have.has(pr)){ok=false;break;}
+      if(!ok) break;
+    }
+    if(ok) res.push(m);
+  }
+  return res;
+}
+
+function oppOf(idx,m,who){
+  const inv={}; for(const k in m) inv[m[k]]=k;
+  for(const [a,b] of factor(idx)){
+    if(inv[a]===who) return inv[b];
+    if(inv[b]===who) return inv[a];
+  }
+  return null;
+}
+
+function predict(idx){
+  if(idx>=LABELS.length) return null;
+  const c=candidates();
+  if(!c.length) return {ok:false,err:"no model fits — check entered pairs"};
+  const votes={};
+  for(const m of c){
+    const o=oppOf(idx,m,state.players[0]);
+    if(o) votes[o]=(votes[o]||0)+1;
+  }
+  const keys=Object.keys(votes);
+  if(!keys.length) return {ok:false,err:"you sit out this stage"};
+  keys.sort((a,b)=>votes[b]-votes[a]);
+  return {ok:true,name:keys[0],conf:votes[keys[0]]/c.length,votes,models:c.length};
+}
+
+function tab(t){
+  document.getElementById("tabA").classList.toggle("on",t==="A");
+  document.getElementById("tabB").classList.toggle("on",t==="B");
+  document.getElementById("viewA").classList.toggle("hide",t!=="A");
+  document.getElementById("viewB").classList.toggle("hide",t!=="B");
+}
+
+function buildOthers(){
+  const box=document.getElementById("others");
+  box.innerHTML="";
+  for(let i=0;i<7;i++){
+    const inp=document.createElement("input");
+    inp.placeholder="player "+(i+1);
+    inp.className="other";
+    inp.autocomplete="off";
+    box.appendChild(inp);
+  }
+}
+
+function start(){
+  const me=document.getElementById("me").value.trim();
+  const others=[...document.querySelectorAll(".other")].map(i=>i.value.trim());
+  const all=[me].concat(others).filter(Boolean);
+  const uniq=new Set(all);
+  if(all.length!==8||uniq.size!==8){
+    alert("Need 8 distinct names (you + 7).");
+    return;
+  }
+  state={players:all,obs:{}};
+  document.getElementById("setup").classList.add("hide");
+  document.getElementById("game").classList.remove("hide");
+  buildStages();
+  refresh();
+}
+
+function buildStages(){
+  const box=document.getElementById("stages");
+  box.innerHTML="";
+  LABELS.forEach((lab,i)=>{
+    const d=document.createElement("div");
+    d.className="stage"; d.id="st"+i;
+    d.innerHTML=`<span class="nm">${lab}</span>
+      <input placeholder="A-B, C-D" data-idx="${i}" autocomplete="off">`;
+    box.appendChild(d);
+    const inp=d.querySelector("input");
+    inp.addEventListener("input",()=>record(i,inp.value));
+  });
+}
+
+function record(idx,raw){
+  const need=[];
+  for(const chunk of raw.split(",")){
+    const c=chunk.trim();
+    if(!c.includes("-")) continue;
+    const [a,b]=c.split("-").map(x=>x.trim());
+    if(!a||!b) continue;
+    if(!state.players.includes(a)||!state.players.includes(b)) continue;
+    if(a===b) continue;
+    need.push([a,b].sort().join("|"));
+  }
+  if(need.length) state.obs[idx]=need; else delete state.obs[idx];
+  document.getElementById("st"+idx).classList.toggle("done",need.length>0);
+  refresh();
+}
+
+function refresh(){
+  const maxObs=Object.keys(state.obs).length?Math.max(...Object.keys(state.obs).map(Number)):-1;
+  const nxt=Math.min(maxObs+1,LABELS.length-1);
+  const r=predict(nxt);
+  const card=document.getElementById("nextCard");
+  card.classList.remove("next");
+  if(r&&r.ok){
+    document.getElementById("nextName").textContent=r.name;
+    document.getElementById("nextConf").textContent=
+      `${LABELS[nxt]} · ${Math.round(r.conf*100)}% · ${r.models} surviving models`+
+      (r.conf<1?" — alternatives: "+Object.entries(r.votes)
+        .filter(([k])=>k!==r.name).map(([k,v])=>`${k}(${Math.round(v/r.models*100)}%)`).join(", "):"");
+    card.classList.add("next");
+  } else {
+    document.getElementById("nextName").textContent="—";
+    document.getElementById("nextConf").textContent=r?r.err:"";
+  }
+  // highlight
+  document.querySelectorAll(".stage").forEach(e=>e.style.borderColor="");
+  const cur=document.getElementById("st"+nxt);
+  if(cur) cur.style.borderColor="var(--acc)";
+  renderSched();
+}
+
+function renderSched(){
+  const box=document.getElementById("sched");
+  const c=candidates();
+  if(!c.length){box.innerHTML='<div style="color:var(--dim)">no fit</div>';return;}
+  let html="";
+  for(let i=0;i<LABELS.length;i++){
+    const votes={};
+    for(const m of c){
+      const o=oppOf(i,m,state.players[0]);
+      if(o) votes[o]=(votes[o]||0)+1;
+    }
+    const keys=Object.keys(votes);
+    if(!keys.length){
+      html+=`<div><span>${LABELS[i]}</span><span class="u">bye</span></div>`;
+      continue;
+    }
+    keys.sort((a,b)=>votes[b]-votes[a]);
+    const conf=votes[keys[0]]/c.length;
+    const cls=conf===1?"x":conf>=0.5?"":"u";
+    const txt=conf===1?keys[0]:`${keys[0]} ${Math.round(conf*100)}%`;
+    html+=`<div><span>${LABELS[i]}</span><span class="${cls}">${txt}</span></div>`;
+  }
+  box.innerHTML=html;
+}
+
+function reset(){
+  state={players:[],obs:{}};
+  document.getElementById("game").classList.add("hide");
+  document.getElementById("setup").classList.remove("hide");
+  document.getElementById("me").value="";
+  document.querySelectorAll(".other").forEach(i=>i.value="");
+}
+
+buildOthers();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+[Unit]
+Description=MCGG live tracker (screenshot OCR + pairing predictor)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/mcgg-predict/server
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m gunicorn -w 1 --threads 8 -b 127.0.0.1:8095 --timeout 120 app:app
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
